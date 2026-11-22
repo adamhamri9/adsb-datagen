@@ -1,5 +1,6 @@
 import numpy as np
 from enum import StrEnum
+from typing import Literal, TypeAlias
 from dataclasses import dataclass
 
 class MessageType(StrEnum):
@@ -28,13 +29,14 @@ class ChannelParams(StrEnum):
 
     IQ_GAIN_IMBALANCE = "iq_gain_imbalance"
     IQ_PHASE_IMBALANCE = "iq_phase_imbalance"
-
 class MissingPolicy(StrEnum):
     RAISE = "raise"
     IGNORE = "ignore"
     DEFAULTS = "defaults"
     CONSTANTS = "constant"
 
+ParamKey: TypeAlias = str | TXParams | ChannelParams | MessageType
+SourceType: TypeAlias = Literal["distribution", "constant", "choice", "file"]
 @dataclass
 class ADSBSample:
     """A single ADS-B sample containing the raw message, encoded signal, and impaired signal."""
