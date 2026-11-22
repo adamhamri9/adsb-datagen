@@ -1,22 +1,22 @@
 import numpy as np
-from enum import Enum
+from enum import StrEnum
 from dataclasses import dataclass
 
-class MessageType(Enum):
+class MessageType(StrEnum):
     """Supported Automatic Dependent Surveillance-Broadcast (ADS-B) message types."""
     IDENTIFICATION = "identification"
     SURFACE_POSITION = "surface_position"
     AIRBORNE_POSITION = "airborne_position"
     AIRBORNE_VELOCITY = "airborne_velocity"
 
-class TXParams(Enum):
+class TXParams(StrEnum):
     """Supported transmitter paramaters"""
     AMPLITUDE = "amplitude"
     AMPLITUDE_DROOP = "amplitude_droop"
     PHASE_NOISE_LEVEL = "phase_noise_level"
     PHASE_NOISE_BANDWIDTH = "phase_noise_bandwidth"
 
-class ChannelParams(Enum):
+class ChannelParams(StrEnum):
     """Supported channel impairment parameters for ADS-B signal simulation."""
     SNR_DB = "snr_db"
     NOISE_CORRELATION = "noise_correlation"
@@ -29,7 +29,7 @@ class ChannelParams(Enum):
     IQ_GAIN_IMBALANCE = "iq_gain_imbalance"
     IQ_PHASE_IMBALANCE = "iq_phase_imbalance"
 
-class MissingPolicy(Enum):
+class MissingPolicy(StrEnum):
     RAISE = "raise"
     IGNORE = "ignore"
     DEFAULTS = "defaults"
