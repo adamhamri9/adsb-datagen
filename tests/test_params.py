@@ -1,9 +1,20 @@
-"""Tests for parameter conflict detection and resolution."""
+"""Tests for parameter conflict detection, resolution, and addition."""
 
 import pytest
 
 from src.adsb_generator.params import Params
 from src.adsb_generator.types import ChannelParams, TXParams
+
+ADD_METHOD_CASES = [
+    (
+        "add_distributions",
+        "distributions",
+        [(0.0, 1.0, 1.0)],
+        [(2.0, 3.0, 4.0)],
+    ),
+    ("add_constants", "constants", 1.0, 2.0),
+    ("add_choices", "choices", [1.0], [2.0]),
+]
 
 
 class TestCheckConflicts:
@@ -197,3 +208,107 @@ class TestResolveConflicts:
         )
 
         assert params.constants == {other_key: 0.1}
+
+
+class TestAddParameterSources:
+    @pytest.mark.parametrize(
+        ("method", "source", "old_value", "new_value"), ADD_METHOD_CASES
+    )
+    def test_adds_multiple_keys_to_source(
+        self, method, source, old_value, new_value
+    ):
+        params = Params()
+        key = TXParams.AMPLITUDE
+        other_key = TXParams.PHASE_NOISE_LEVEL
+        values = {key: old_value, other_key: new_value}
+
+        getattr(params, method)(values)
+
+        assert getattr(params, source) == values
+
+    @pytest.mark.parametrize(
+        ("method", "source", "old_value", "new_value"), ADD_METHOD_CASES
+    )
+    def test_conflicting_key_without_override_raises(
+        self, method, source, old_value, new_value
+    ):
+        params = Params()
+        key = TXParams.AMPLITUDE
+        source_map = getattr(params, source)
+        source_map[key] = old_value
+
+        with pytest.raises(
+            ValueError, match="Conflicting parameter sources found for keys"
+        ):
+            getattr(params, method)({key: new_value})
+
+        assert source_map == {key: old_value}
+
+    @pytest.mark.parametrize(
+        ("method", "source", "old_value", "new_value"), ADD_METHOD_CASES
+    )
+    def test_override_replaces_conflicting_key_in_same_source(
+        self, method, source, old_value, new_value
+    ):
+        params = Params()
+        key = TXParams.AMPLITUDE
+        source_map = getattr(params, source)
+        source_map[key] = old_value
+
+        getattr(params, method)({key: new_value}, override=True)
+
+        assert source_map == {key: new_value}
+
+    @pytest.mark.parametrize(
+        ("method", "source", "old_value", "new_value"), ADD_METHOD_CASES
+    )
+    def test_conflicting_batch_without_override_adds_nothing(
+        self, method, source, old_value, new_value
+    ):
+        params = Params()
+        key = TXParams.AMPLITUDE
+        other_key = TXParams.PHASE_NOISE_LEVEL
+        source_map = getattr(params, source)
+        source_map[key] = old_value
+
+        with pytest.raises(
+            ValueError, match="Conflicting parameter sources found for keys"
+        ):
+            getattr(params, method)(
+                {key: new_value, other_key: new_value}
+            )
+
+        assert source_map == {key: old_value}
+
+    @pytest.mark.parametrize(
+        ("method", "source", "old_value", "new_value"), ADD_METHOD_CASES
+    )
+    def test_file_conflict_without_override_raises(
+        self, method, source, old_value, new_value
+    ):
+        params = Params()
+        key = TXParams.AMPLITUDE
+        params.files["transmitter.csv"] = {key: "amplitude"}
+
+        with pytest.raises(
+            ValueError, match="Conflicting parameter sources found for keys"
+        ):
+            getattr(params, method)({key: new_value})
+
+        assert params.files["transmitter.csv"] == {key: "amplitude"}
+        assert getattr(params, source) == {}
+
+    @pytest.mark.parametrize(
+        ("method", "source", "old_value", "new_value"), ADD_METHOD_CASES
+    )
+    def test_override_removes_file_conflict(
+        self, method, source, old_value, new_value
+    ):
+        params = Params()
+        key = TXParams.AMPLITUDE
+        params.files["transmitter.csv"] = {key: "amplitude"}
+
+        getattr(params, method)({key: new_value}, override=True)
+
+        assert params.files["transmitter.csv"] == {}
+        assert getattr(params, source) == {key: new_value}
