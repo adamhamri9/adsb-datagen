@@ -14,6 +14,21 @@ class Params:
             "file": self.files,
         }
 
+    def add_distributions(self, distributions: dict[ParamKey, list[tuple[float | int, float | int, float]]], override: bool = False) -> None:
+        conflicts = self._check_conflicts(list(distributions.keys()))
+        self._resolve_conflicts(conflicts, override)
+        self.distributions.update(distributions)
+
+    def add_constants(self, constants: dict[ParamKey, Any], override: bool = False) -> None:
+        conflicts = self._check_conflicts(list(constants.keys()))
+        self._resolve_conflicts(conflicts, override)
+        self.constants.update(constants)
+
+    def add_choices(self, choices: dict[ParamKey, list[Any] | dict[Any, float]], override: bool = False) -> None:
+        conflicts = self._check_conflicts(list(choices.keys()))
+        self._resolve_conflicts(conflicts, override)
+        self.choices.update(choices)
+
     def _check_conflicts(self, keys: list[ParamKey]) -> dict[ParamKey, ConflictSource]:
         sources: dict[ParamKey, ConflictSource] = {}
         for key in self.distributions.keys():
