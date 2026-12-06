@@ -1,4 +1,4 @@
-"""Tests for parameter conflict detection."""
+"""Tests for parameter conflict detection and resolution."""
 
 import pytest
 
@@ -14,35 +14,48 @@ class TestCheckConflicts:
             [TXParams.AMPLITUDE, ChannelParams.SNR_DB]
         )
 
-        assert conflicts == []
+        assert conflicts == {}
 
     @pytest.mark.parametrize(
-        ("source", "value"),
+        ("source", "source_type", "value"),
         [
-            ("distributions", [(0.0, 1.0, 1.0)]),
-            ("constants", 1.0),
-            ("choices", [1.0]),
+            ("distributions", "distribution", [(0.0, 1.0, 1.0)]),
+            ("constants", "constant", 1.0),
+            ("choices", "choice", [1.0]),
         ],
     )
-    def test_detects_conflict_from_each_parameter_source(self, source, value):
+    def test_detects_conflict_from_each_parameter_source(
+        self, source, source_type, value
+    ):
         params = Params()
         key = TXParams.AMPLITUDE
         getattr(params, source)[key] = value
 
-        assert params._check_conflicts([key]) == [key]
+        assert params._check_conflicts([key]) == {key: (source_type, None)}
 
     def test_detects_conflict_from_file_mapping(self):
         params = Params()
         key = TXParams.AMPLITUDE
         params.files["transmitter.csv"] = {key: "amplitude"}
 
-        assert params._check_conflicts([key]) == [key]
+        assert params._check_conflicts([key]) == {
+            key: ("file", "transmitter.csv")
+        }
 
     def test_ignores_file_without_mapping(self):
         params = Params()
         params.files["unknown.csv"] = None
 
-        assert params._check_conflicts([TXParams.AMPLITUDE]) == []
+        assert params._check_conflicts([TXParams.AMPLITUDE]) == {}
+
+    def test_reports_file_as_source_for_file_mapped_key(self):
+        params = Params()
+        key = ChannelParams.NOISE_CORRELATION
+        params.files["channel.csv"] = {key: "correlation"}
+
+        assert params._check_conflicts([key]) == {
+            key: ("file", "channel.csv")
+        }
 
     def test_detects_conflicts_across_all_sources(self):
         params = Params()
@@ -61,12 +74,12 @@ class TestCheckConflicts:
             ]
         )
 
-        assert conflicts == [
-            TXParams.PHASE_NOISE_LEVEL,
-            ChannelParams.SNR_DB,
-            TXParams.AMPLITUDE,
-            ChannelParams.NOISE_CORRELATION,
-        ]
+        assert conflicts == {
+            TXParams.PHASE_NOISE_LEVEL: ("constant", None),
+            ChannelParams.SNR_DB: ("choice", None),
+            TXParams.AMPLITUDE: ("distribution", None),
+            ChannelParams.NOISE_CORRELATION: ("file", "channel.csv"),
+        }
 
     def test_preserves_requested_key_order(self):
         params = Params()
@@ -77,10 +90,110 @@ class TestCheckConflicts:
             [ChannelParams.SNR_DB, TXParams.PHASE_NOISE_LEVEL, TXParams.AMPLITUDE]
         )
 
-        assert conflicts == [ChannelParams.SNR_DB, TXParams.AMPLITUDE]
+        assert list(conflicts) == [ChannelParams.SNR_DB, TXParams.AMPLITUDE]
 
     def test_matches_string_key_to_enum_with_same_value(self):
         params = Params()
         params.constants[TXParams.AMPLITUDE] = 1.0
 
-        assert params._check_conflicts(["amplitude"]) == ["amplitude"]
+        assert params._check_conflicts(["amplitude"]) == {
+            "amplitude": ("constant", None)
+        }
+
+    def test_reports_last_registered_source_for_duplicate_key(self):
+        params = Params()
+        key = TXParams.AMPLITUDE
+        params.distributions[key] = [(0.0, 1.0, 1.0)]
+        params.constants[key] = 1.0
+        params.choices[key] = [1.0]
+        params.files["transmitter.csv"] = {key: "amplitude"}
+
+        assert params._check_conflicts([key]) == {
+            key: ("file", "transmitter.csv")
+        }
+
+
+class TestResolveConflicts:
+    def test_empty_conflicts_do_not_raise(self):
+        params = Params()
+
+        params._resolve_conflicts({}, override=False)
+
+    def test_raises_without_override(self):
+        params = Params()
+        key = TXParams.AMPLITUDE
+        params.constants[key] = 1.0
+        conflicts = params._check_conflicts([key])
+
+        with pytest.raises(
+            ValueError, match="Conflicting parameter sources found for keys"
+        ):
+            params._resolve_conflicts(conflicts, override=False)
+
+        assert params.constants == {key: 1.0}
+
+    @pytest.mark.parametrize(
+        ("source", "value"),
+        [
+            ("distributions", [(0.0, 1.0, 1.0)]),
+            ("constants", 1.0),
+            ("choices", [1.0]),
+        ],
+    )
+    def test_override_removes_conflicting_key_from_source(self, source, value):
+        params = Params()
+        key = TXParams.AMPLITUDE
+        other_key = TXParams.PHASE_NOISE_LEVEL
+        source_map = getattr(params, source)
+        source_map[key] = value
+        source_map[other_key] = value
+
+        params._resolve_conflicts(
+            params._check_conflicts([key]), override=True
+        )
+
+        assert key not in source_map
+        assert other_key in source_map
+
+    def test_override_removes_conflicting_key_from_file_mapping(self):
+        params = Params()
+        key = TXParams.AMPLITUDE
+        other_key = TXParams.PHASE_NOISE_LEVEL
+        params.files["transmitter.csv"] = {
+            key: "amplitude",
+            other_key: "phase_noise_level",
+        }
+
+        params._resolve_conflicts(
+            params._check_conflicts([key]), override=True
+        )
+
+        assert params.files["transmitter.csv"] == {
+            other_key: "phase_noise_level"
+        }
+
+    def test_override_keeps_other_file_mappings(self):
+        params = Params()
+        key = TXParams.AMPLITUDE
+        params.files["transmitter.csv"] = {key: "amplitude"}
+        params.files["channel.csv"] = {ChannelParams.SNR_DB: "snr_db"}
+
+        params._resolve_conflicts(
+            params._check_conflicts([key]), override=True
+        )
+
+        assert params.files["transmitter.csv"] == {}
+        assert params.files["channel.csv"] == {ChannelParams.SNR_DB: "snr_db"}
+
+    def test_override_removes_only_requested_conflicts(self):
+        params = Params()
+        key = TXParams.AMPLITUDE
+        other_key = TXParams.PHASE_NOISE_LEVEL
+        params.constants[key] = 1.0
+        params.constants[other_key] = 0.1
+
+        params._resolve_conflicts(
+            params._check_conflicts([key]), override=True
+        )
+
+        assert params.constants == {other_key: 0.1}
