@@ -37,6 +37,7 @@ class MissingPolicy(StrEnum):
 
 ParamKey: TypeAlias = str | TXParams | ChannelParams | MessageType
 SourceType: TypeAlias = Literal["distribution", "constant", "choice", "file"]
+ConflictSource: TypeAlias = tuple[SourceType, str | None]
 @dataclass
 class ADSBSample:
     """A single ADS-B sample containing the raw message, encoded signal, and impaired signal."""

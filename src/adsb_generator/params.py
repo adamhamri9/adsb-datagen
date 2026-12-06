@@ -1,5 +1,5 @@
 from typing import Any
-from .types import ParamKey, SourceType
+from .types import ParamKey, ConflictSource
 
 class Params:
     def __init__(self):
@@ -8,15 +8,19 @@ class Params:
         self.choices: dict[ParamKey, list[Any] | dict[Any, float]] = {}
         self.files: dict[str, dict[ParamKey, str] | None] = {}
 
-    def _check_conflicts(self, keys: list[ParamKey]):
-        existing = set()
-        existing.update(self.distributions.keys())
-        existing.update(self.constants.keys())
-        existing.update(self.choices.keys())
+    def _check_conflicts(self, keys: list[ParamKey]) -> dict[ParamKey, ConflictSource]:
+        sources: dict[ParamKey, ConflictSource] = {}
+        for key in self.distributions.keys():
+            sources[key] = ("distibution", None)
+        for key in self.constants.keys():
+            sources[key] = ("constant", None)
+        for key in self.choices.keys():
+            sources[key] = ("choice", None)
 
-        for mapping in self.files.values():
+        for file_path, mapping in self.files.items():
             if mapping is not None:
-                existing.update(mapping.keys())
-            # TODO: Also check conflicts from file keys when mapping is None once supported formats and file readers are implemented.  
+                for key in mapping.keys():
+                    sources[key] = ("file", file_path)
+            # TODO: Also check conflicts from file keys when mapping is None once supported formats and file readers are implemented.
 
-        return [key for key in keys if key in existing]  
+        return {key: sources[key] for key in keys if key in sources}
