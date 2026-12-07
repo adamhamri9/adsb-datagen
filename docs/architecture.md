@@ -32,3 +32,32 @@ flowchart LR
 ```
 
 The generator owns one `ADSBMessage`, one `ADSBTransmitter`, and one `ADSBChannel` instance (`generator.py`) and calls them in that order for each sample.
+
+## Data flow and generation lifecycle
+
+### Initialization and seeding
+
+`ADSBGenerator` accepts optional `message_type_probs`, `tx_params_distributions`, `channel_params_distributions`, `sample_rate` (default `2e6`), and `seed` (`generator.py`). When `seed` is `None`, it draws one from `random.randint(0, 2**32 - 1)` and passes that same seed to `ADSBMessage`, `ADSBTransmitter`, and `ADSBChannel`. Each component keeps its own RNG state (`random.Random` and, for signal/noise generation, `numpy.random.default_rng` in transmitter/channel).
+
+`configure(...)` updates the shared `sample_rate`/seed and forwards the relevant updates to each component. `update_initial=True` records the new values as the baseline used by `reset()`.
+
+### Per-sample generation
+
+For each sample (`ADSBGenerator.generate`, also used by `__next__`):
+
+1. **Message** — `ADSBMessage.build()` selects a `MessageType` using configured probabilities, builds the 56-bit ME field for that type, assembles a DF17 frame (`DF=17`, CA, ICAO, ME), computes the 24-bit CRC via `ADSBAlgorithms.calculate_crc`, and returns `(message_int, message_type)`.
+2. **Transmit** — `ADSBTransmitter.transmit(message)` samples TX parameters, encodes the 112-bit message into a 120 us PPM baseband signal at `sample_rate` (preamble + 112 data bits), then applies amplitude droop and filtered phase noise. It returns `(clean_signal, transmitted_signal, tx_params)`.
+3. **Channel** — `ADSBChannel.apply(transmitted_signal)` samples channel parameters and applies impairments in order: IQ imbalance, DC offset, frequency offset, phase offset, then Gaussian noise (AWGN or correlated). It returns `(channel_signal, channel_params)`.
+4. **Sample** — the generator packs the result into an `ADSBSample` dataclass (`types.py`) with `message`, `message_type`, `clean_signal`, `transmitted_signal`, `tx_params`, `channel_signal`, and `channel_params`.
+
+`generate(n)` returns a list of `n` samples (or `None` while buffering is enabled). The iterator interface yields one sample per iteration.
+
+### Buffering and export
+
+`start_buffering()` causes `generate()` to append samples to an internal buffer instead of returning them; `stop_buffering(clear=True)` disables buffering and optionally clears it. `export(path, samples=None, clear=True)` writes either the provided samples or the buffer. Supported formats (`generator.py`):
+
+- `.npz` — full sample dicts including signal arrays.
+- `.csv` — metadata rows (signal arrays omitted; tx/channel params flattened into columns).
+- `.json` / `.jsonl` — metadata records (signal arrays omitted).
+
+`export()` raises `ValueError` for empty data or unsupported extensions.
