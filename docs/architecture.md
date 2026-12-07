@@ -61,3 +61,12 @@ For each sample (`ADSBGenerator.generate`, also used by `__next__`):
 - `.json` / `.jsonl` — metadata records (signal arrays omitted).
 
 `export()` raises `ValueError` for empty data or unsupported extensions.
+
+## Modules and responsibilities
+
+- `generator.py` (`ADSBGenerator`): orchestrates the pipeline. Owns `ADSBMessage`, `ADSBTransmitter`, and `ADSBChannel`; exposes `configure()`, `fill_missing()`, `generate()`, iterator protocol (`__iter__`/`__next__`), buffering (`start_buffering`/`stop_buffering`), `export()`, `reset()`, and `clone()`. `export()` serializes samples via `_sample_to_dict()` and supports `.npz`, `.csv`, `.json`, `.jsonl`.
+- `message.py` (`ADSBMessage`): builds random ADS-B DF17 payloads. Selects a `MessageType` by probability, constructs the message fields (including ICAO/ME by type), appends CRC through `ADSBAlgorithms`, and returns the 112-bit integer plus type. Exposes `configure()`, `build()`, `reset()`, and `clone()`.
+- `transmitter.py` (`ADSBTransmitter`): encodes and impairs the transmitted waveform. Samples `TXParams` distributions, renders the 120 us PPM baseband signal, applies amplitude droop and phase noise, and returns clean/transmitted complex signals plus sampled params. Exposes `configure()`, `fill_missing()`, `transmit()`, `reset()`, and `clone()`.
+- `channel.py` (`ADSBChannel`): simulates receiver/channel impairments. Samples `ChannelParams` distributions and applies IQ imbalance, DC offset, frequency/phase offset, and Gaussian noise. Exposes `configure()`, `fill_missing()`, `apply()`, `reset()`, and `clone()`.
+- `algorithms.py` (`ADSBAlgorithms`): stateless encoding/math helpers used by message generation (CRC calculation, CPR position encoding, altitude encoding, ground-track encoding).
+- `types.py`: shared data model. Defines `MessageType`, `TXParams`, `ChannelParams`, `MissingPolicy` enums and the `ADSBSample` dataclass that carries message, type, signal stages, and parameter dicts.
